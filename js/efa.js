@@ -35,6 +35,22 @@ export function proxyUrl(target) {
   return `${CORS_PROXY_PREFIX}${target}`;
 }
 
+/** Departure monitor for any stop. Same realtime flags as the Dornach board. */
+export function buildStopMonitorUrl(stopId) {
+  const params = new URLSearchParams({
+    locationServerActive: "1",
+    stateless: "1",
+    outputFormat: "JSON",
+    type_dm: "stopID",
+    name_dm: String(stopId),
+    itdDateTimeDepArr: "dep",
+    limit: "8",
+    mode: "direct",
+    useRealtime: "1",
+  });
+  return `https://www.linzag.at/static/XML_DM_REQUEST?${params.toString()}`;
+}
+
 /**
  * Wall-clock parts from EFA are Europe/Vienna local time, not UTC.
  * Two passes settle the CET/CEST offset, including around a DST change.

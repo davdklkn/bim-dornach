@@ -37,6 +37,8 @@ If all three fail, the last successful board stays in `localStorage` for up to 2
 
 A GitHub Actions cron was not used. Actions can run at most every 5 minutes, and the proxy keeps the board truly live.
 
+The map draws lines 1 and 2 from OpenStreetMap route relations (committed in `data/routes.json`, so Overpass is not called at runtime). Linz AG does not publish vehicle GPS. Marker positions are estimated from realtime departure countdowns at Universität, Dornach, Hauptplatz, Auwiesen and solarCity, and labelled ungefährer Standort. `GET /api/vehicles` bundles those monitors on Cloudflare; otherwise the page loads the same monitors via the proxy, then directly.
+
 Times are Europe/Vienna wall-clock values from EFA. The countdown is computed in the browser from the realtime departure when the trip is monitored, otherwise from the planned time. Planned time, realtime (when it differs) and delay (`pünktlich`, `+N Min`, `N Min früher`, `ohne Echtzeit`) are all on the card.
 
 ## Play

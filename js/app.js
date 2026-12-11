@@ -10,6 +10,7 @@ import {
 } from "./efa.js";
 import { burst } from "./fx.js";
 import "./game.js";
+import "./map.js";
 
 const REFRESH_MS = 30000;
 const CACHE_KEY = "bim-dornach-cache-v1";
