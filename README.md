@@ -43,4 +43,4 @@ Reduced motion turns off the decorative tram, snow and sparks. The game still ru
 
 `.github/workflows/pages.yml` deploys on every push to `main` with `actions/configure-pages`, `actions/upload-pages-artifact` and `actions/deploy-pages`.
 
-The repo owner may still need to merge the pull request and, once, set **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+Pages is set to **GitHub Actions** as the source. A push to `main` publishes https://davdklkn.github.io/bim-dornach/.
