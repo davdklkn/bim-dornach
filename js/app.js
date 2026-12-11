@@ -13,7 +13,6 @@ import "./game.js";
 
 const REFRESH_MS = 30000;
 const CACHE_KEY = "bim-dornach-cache-v1";
-const MODE_KEY = "bim-efa-mode";
 
 const clockFmt = new Intl.DateTimeFormat("de-AT", {
   timeZone: "Europe/Vienna",
@@ -89,16 +88,6 @@ function showToast(message) {
   showToast._t = setTimeout(() => el.classList.remove("show"), 2200);
 }
 
-function sessionMode(value) {
-  try {
-    if (value === undefined) return sessionStorage.getItem(MODE_KEY);
-    sessionStorage.setItem(MODE_KEY, value);
-  } catch {
-    return null;
-  }
-  return value;
-}
-
 function saveCache(trips) {
   try {
     localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: Date.now(), trips }));
@@ -146,17 +135,19 @@ function combineSignals(parent, ms) {
 
 async function loadLive(parent) {
   const target = buildEfaUrl();
-  const preferred = sessionMode();
-  const order = preferred === "direct" ? ["direct", "proxy"] : ["proxy", "direct"];
+  const sameOrigin = new URL("/api/departures", window.location.origin).href;
+  const order = [
+    { url: sameOrigin, timeout: 8000 },
+    { url: proxyUrl(target), timeout: 12000 },
+    { url: target, timeout: 4000 },
+  ];
   let lastError = null;
-  for (const mode of order) {
+  for (const step of order) {
     if (parent.aborted) throw new DOMException("aborted", "AbortError");
-    const signal = combineSignals(parent, mode === "direct" ? 4000 : 12000);
+    const signal = combineSignals(parent, step.timeout);
     try {
-      const json = await fetchJson(mode === "direct" ? target : proxyUrl(target), signal);
-      const trips = parseDepartures(json);
-      sessionMode(mode);
-      return trips;
+      const json = await fetchJson(step.url, signal);
+      return parseDepartures(json);
     } catch (error) {
       if (parent.aborted) throw error;
       lastError = error;

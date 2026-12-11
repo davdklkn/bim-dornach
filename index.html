@@ -104,10 +104,9 @@
           <p>
             Live von der öffentlichen EFA-Fahrplanauskunft der Linz AG, Haltestelle Dornach
             (60500960), nur Straßenbahn Richtung Stadtzentrum — Auwiesen, solarCity und kurze
-            Läufe. Nicht zur JKU.             Der Browser darf die Schnittstelle direkt nicht lesen
-            (kein CORS). Die Anfrage läuft deshalb über den freien Proxy proxy.cors.dev,
-            ohne Konto, alle 30 Sekunden. Fällt der Proxy aus, wird die Linz-AG-Adresse
-            direkt probiert. Sonst bleibt die letzte erfolgreiche Auskunft stehen.
+            Läufe. Nicht zur JKU. Zuerst dieselbe Adresse unter /api/departures,
+            dann der freie Proxy proxy.cors.dev, dann Linz AG direkt. Alle 30 Sekunden.
+            Schlägt alles fehl, bleibt die letzte erfolgreiche Auskunft stehen.
             Kein offizieller Dienst der Linz AG.
           </p>
         </details>

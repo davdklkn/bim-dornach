@@ -27,7 +27,13 @@ node --test test/efa.test.mjs
 
 Checked on 11 Dec 2026: the EFA server answers JSON and realtime delays, but it does **not** send `Access-Control-Allow-Origin` (only `Access-Control-Allow-Methods`). A browser on another origin cannot read the response. JSONP is not supported.
 
-The page therefore calls Linz AG through [`https://proxy.cors.dev/`](https://proxy.cors.dev/), a keyless GET proxy that reflects the page `Origin`, needs no account, and is free. Refresh is every 30 seconds. If the proxy fails, the page tries the Linz AG URL directly (useful if they add CORS later). If both fail, it shows the last successful board from `localStorage` (up to 2 hours) with a clear “not live” line, or an error and a retry button when there is nothing cached.
+The page asks for departures in this order, every 30 seconds:
+
+1. Same-origin `GET /api/departures` (Cloudflare Pages runs `_worker.js`, which fetches EFA server-side and caches for 25 seconds).
+2. [`https://proxy.cors.dev/`](https://proxy.cors.dev/), a keyless GET proxy, which is what GitHub Pages uses.
+3. The Linz AG URL directly, if they add CORS later.
+
+If all three fail, the last successful board stays in `localStorage` for up to 2 hours, with a clear “not live” line, or a retry error when there is nothing cached.
 
 A GitHub Actions cron was not used. Actions can run at most every 5 minutes, and the proxy keeps the board truly live.
 
@@ -44,3 +50,5 @@ Reduced motion turns off the decorative tram, snow and sparks. The game still ru
 `.github/workflows/pages.yml` deploys on every push to `main` with `actions/configure-pages`, `actions/upload-pages-artifact` and `actions/deploy-pages`.
 
 Pages is set to **GitHub Actions** as the source. A push to `main` publishes https://davdklkn.github.io/bim-dornach/.
+
+Cloudflare Pages (direct upload, no build) uses the same files as `_site` after the workflow’s assemble step. `_worker.js` at that root handles `/api/departures`; on GitHub Pages it is only a static file.

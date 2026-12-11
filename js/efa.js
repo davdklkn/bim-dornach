@@ -4,7 +4,8 @@
  * Stop 60500960 is "Linz/Donau, Dornach" (the Straßenbahn stop on lines 1 and 2,
  * not the nearby bus stop "VH Dornach"). The public endpoint answers JSON but
  * does not send Access-Control-Allow-Origin, so a page on another origin cannot
- * read it directly. Callers try the URL itself first, then a free CORS proxy.
+ * read it directly. The page tries same-origin /api/departures (Cloudflare
+ * Pages), then a free CORS proxy, then this URL.
  */
 
 export const STOP_ID = "60500960";
