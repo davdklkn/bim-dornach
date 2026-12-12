@@ -5,7 +5,26 @@
  */
 import { buildStopMonitorUrl, proxyUrl } from "./efa.js";
 
-export const SAMPLE_STOPS = ["60500920", "60500960", "60501010", "60501810", "60500296"];
+/**
+ * Stops are spaced so the longest gap on lines 1 and 2, either direction, stays
+ * under about 15 minutes. Five stops left a ~40 minute hole between Hauptplatz
+ * and solarCity, so trams in that stretch never appeared on a monitor.
+ */
+export const SAMPLE_STOPS = [
+  "60500920",
+  "60500960",
+  "60501050",
+  "60501010",
+  "60501720",
+  "60501200",
+  "60501110",
+  "60501150",
+  "60501500",
+  "60501810",
+  "60500410",
+  "60500450",
+  "60500296",
+];
 
 function fold(value) {
   return String(value || "")
@@ -90,9 +109,8 @@ export function prepareRoutes(routes) {
   return routes;
 }
 
-export function pointOnRoute(route, minute) {
+function distanceForMinute(route, minute) {
   const stops = route.stops;
-  if (!stops?.length || !route.path?.length) return null;
   const start = stops[0].min;
   const end = stops[stops.length - 1].min;
   const t = Math.min(Math.max(minute, start), end);
@@ -102,8 +120,53 @@ export function pointOnRoute(route, minute) {
   const b = stops[index + 1] || a;
   const span = b.min - a.min;
   const fraction = span > 0 ? (t - a.min) / span : 0;
-  const dist = a.dist + (b.dist - a.dist) * Math.min(Math.max(fraction, 0), 1);
-  return pointAtDistance(route, dist);
+  return a.dist + (b.dist - a.dist) * Math.min(Math.max(fraction, 0), 1);
+}
+
+export function pointOnRoute(route, minute) {
+  const stops = route.stops;
+  if (!stops?.length || !route.path?.length) return null;
+  return pointAtDistance(route, distanceForMinute(route, minute));
+}
+
+/** Degrees clockwise from north, along the route at this minute. */
+export function headingOnRoute(route, minute) {
+  if (!route?.cum?.length) return 0;
+  const dist = distanceForMinute(route, minute);
+  const last = route.cum[route.cum.length - 1];
+  const here = pointAtDistance(route, dist);
+  const ahead = pointAtDistance(route, Math.min(dist + 35, last));
+  const lat = (here[1] * Math.PI) / 180;
+  const dy = ahead[1] - here[1];
+  const dx = (ahead[0] - here[0]) * Math.cos(lat);
+  if (Math.abs(dx) + Math.abs(dy) < 1e-9) return 0;
+  return (Math.atan2(dx, dy) * 180) / Math.PI;
+}
+
+export function isCitybound(destination) {
+  return !/universit|jku/i.test(String(destination || ""));
+}
+
+/**
+ * Keep the trams already on the map when a refresh fails or comes back empty.
+ * A successful non-empty refresh may drop a tram only after it has been missing twice.
+ */
+export function reconcileVehicles(previous, incoming, ok) {
+  if (!ok || !incoming.length) return previous.slice();
+  const fresh = new Map(incoming.map((vehicle) => [vehicle.id, vehicle]));
+  const merged = [];
+  for (const old of previous) {
+    const next = fresh.get(old.id);
+    if (next) {
+      merged.push({ ...next, misses: 0 });
+      fresh.delete(old.id);
+    } else {
+      const misses = (old.misses || 0) + 1;
+      if (misses < 2) merged.push({ ...old, misses });
+    }
+  }
+  for (const vehicle of fresh.values()) merged.push({ ...vehicle, misses: 0 });
+  return merged;
 }
 
 function pointAtDistance(route, dist) {
@@ -185,7 +248,7 @@ export async function loadMonitors(parent) {
   try {
     const same = new URL("/api/vehicles", window.location.origin).href;
     const bundle = await fetchJson(same, withTimeout(signal, 8000));
-    if (bundle && Array.isArray(bundle.monitors)) return bundle.monitors;
+    if (bundle?.monitors?.some((monitor) => monitor.trips?.length)) return bundle.monitors;
   } catch (error) {
     if (signal.aborted) throw error;
   }

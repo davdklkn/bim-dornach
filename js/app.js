@@ -318,6 +318,8 @@ async function refresh() {
   const ctrl = new AbortController();
   controller = ctrl;
   const my = ++seq;
+  const refreshBtn = document.getElementById("refresh");
+  refreshBtn?.classList.add("is-busy");
   if (!haveBoard) setStatus("Abfahrten werden geladen …", "loading");
 
   try {
@@ -332,6 +334,8 @@ async function refresh() {
   } catch (error) {
     if (my !== seq || error.name === "AbortError") return;
     handleFailure(error);
+  } finally {
+    if (my === seq) refreshBtn?.classList.remove("is-busy");
   }
 }
 

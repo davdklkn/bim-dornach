@@ -1,4 +1,12 @@
-import { loadMonitors, locateVehicles, positionNow, prepareRoutes } from "./vehicles.js";
+import {
+  headingOnRoute,
+  isCitybound,
+  loadMonitors,
+  locateVehicles,
+  positionNow,
+  prepareRoutes,
+  reconcileVehicles,
+} from "./vehicles.js";
 
 const OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
@@ -10,6 +18,8 @@ let tiles;
 let routes = [];
 let vehicles = [];
 let frame = 0;
+let refreshSeq = 0;
+let refreshTimer = 0;
 
 function theme() {
   return document.documentElement.dataset.theme || "tag";
@@ -75,12 +85,18 @@ function drawRoutes() {
 }
 
 function icon(vehicle) {
+  const bound = isCitybound(vehicle.destination) ? "pin-in" : "pin-out";
   return window.L.divIcon({
     className: "tram-pin",
-    html: `<span class="mm line-${vehicle.line}">${vehicle.line}</span>`,
-    iconSize: [30, 30],
-    iconAnchor: [15, 15],
+    html: `<span class="pin ${bound}"><i class="hdg"></i><span class="mm line-${vehicle.line}">${vehicle.line}</span></span>`,
+    iconSize: [36, 36],
+    iconAnchor: [18, 18],
   });
+}
+
+function aim(marker, vehicle, bearing) {
+  const arrow = marker.getElement()?.querySelector(".hdg");
+  if (arrow) arrow.style.transform = `rotate(${bearing}deg) translateY(-16px)`;
 }
 
 function nudged(vehicle, pos) {
@@ -96,10 +112,11 @@ function popup(vehicle) {
       : vehicle.delayMin > 0
         ? ` · +${vehicle.delayMin} Min`
         : ` · ${Math.abs(vehicle.delayMin)} Min früher`;
-  return `<strong>Linie ${vehicle.line} → ${vehicle.destination}</strong><br>ungefährer Standort${delay}`;
+  const way = isCitybound(vehicle.destination) ? "stadteinwärts" : "stadtauswärts";
+  return `<strong>Linie ${vehicle.line} → ${vehicle.destination}</strong><br>${way} · ungefährer Standort${delay}`;
 }
 
-function syncMarkers() {
+function syncMarkers(note) {
   const L = window.L;
   const live = new Set(vehicles.map((vehicle) => vehicle.id));
   for (const [id, marker] of markers) {
@@ -120,11 +137,7 @@ function syncMarkers() {
     }
   }
   const status = document.getElementById("map-status");
-  if (status) {
-    status.textContent = vehicles.length
-      ? `${vehicles.length} Bims · ungefährer Standort`
-      : "Gerade keine Bim auf der Karte";
-  }
+  if (status) status.textContent = note;
 }
 
 function animate() {
@@ -136,19 +149,37 @@ function animate() {
     const marker = markers.get(vehicle.id);
     if (!route || !marker) continue;
     const pos = positionNow(route, vehicle, now);
-    if (pos) marker.setLatLng(nudged(vehicle, pos));
+    if (!pos) continue;
+    marker.setLatLng(nudged(vehicle, pos));
+    aim(marker, vehicle, headingOnRoute(route, vehicle.atMin + (now - vehicle.seenAt) / 60000));
   }
 }
 
+function schedule(ms) {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => { refresh(); }, ms);
+}
+
 async function refresh() {
+  const mine = ++refreshSeq;
   try {
     const monitors = await loadMonitors();
+    if (mine !== refreshSeq) return;
     const any = monitors.some((monitor) => monitor.trips?.length);
-    vehicles = any ? locateVehicles(monitors, routes, Date.now()) : [];
-    syncMarkers();
+    const located = any ? locateVehicles(monitors, routes, Date.now()) : [];
+    const ok = any && located.length > 0;
+    vehicles = reconcileVehicles(vehicles, located, ok);
+    const kept = !ok && vehicles.length > 0;
+    syncMarkers(vehicles.length
+      ? `${vehicles.length} Bims · ungefährer Standort${kept ? " · letzte Position" : ""}`
+      : "Gerade keine Bim auf der Karte");
+    schedule(ok ? 30000 : 8000);
   } catch {
-    const status = document.getElementById("map-status");
-    if (status && !vehicles.length) status.textContent = "Standorte gerade nicht erreichbar";
+    if (mine !== refreshSeq) return;
+    syncMarkers(vehicles.length
+      ? `${vehicles.length} Bims · ungefährer Standort · letzte Position`
+      : "Standorte gerade nicht erreichbar");
+    schedule(8000);
   }
 }
 
@@ -177,15 +208,17 @@ async function boot() {
   map.invalidateSize();
   window.addEventListener("resize", () => map.invalidateSize());
   await refresh();
-  setInterval(refresh, 30000);
   if (!reduced.matches) requestAnimationFrame(animate);
   else {
     setInterval(() => {
       for (const vehicle of vehicles) {
         const route = routes.find((item) => item.line === vehicle.line && item.direction === vehicle.direction);
         const marker = markers.get(vehicle.id);
-        const pos = route && marker ? positionNow(route, vehicle, Date.now()) : null;
-        if (pos) marker.setLatLng(nudged(vehicle, pos));
+        const now = Date.now();
+        const pos = route && marker ? positionNow(route, vehicle, now) : null;
+        if (!pos) continue;
+        marker.setLatLng(nudged(vehicle, pos));
+        aim(marker, vehicle, headingOnRoute(route, vehicle.atMin + (now - vehicle.seenAt) / 60000));
       }
     }, 5000);
   }

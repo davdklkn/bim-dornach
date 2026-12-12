@@ -67,7 +67,10 @@ html[data-theme="neon"] {
   color-scheme: dark;
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
 
 html, body { margin: 0; padding: 0; }
 
@@ -347,20 +350,30 @@ html[data-theme="neon"] .go { color: #07120f; }
   position: relative;
   width: 44px;
   height: 44px;
+  padding: 0;
   border-radius: 50%;
   border: 0;
   background: transparent;
   flex: 0 0 auto;
+  -webkit-tap-highlight-color: transparent;
 }
-.refresh span {
+.refresh .ring,
+.refresh .refresh-glyph {
   position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font-size: 1.15rem;
-  font-weight: 800;
+  left: 50%;
+  top: 50%;
+  display: block;
+  transform: translate(-50%, -50%);
 }
 .ring { width: 44px; height: 44px; }
+.refresh-glyph { width: 16px; height: 16px; }
+.refresh.is-busy .refresh-glyph {
+  animation: refresh-spin 0.7s linear infinite;
+}
+@keyframes refresh-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
 .ring-bg, .ring-fg { fill: none; stroke-width: 3; }
 .ring-bg { stroke: var(--stroke); }
 .ring-fg {
@@ -610,7 +623,27 @@ html[data-theme="neon"] .field {
   font-size: 1.35rem;
   letter-spacing: -0.03em;
 }
+.map-side { display: grid; justify-items: end; gap: 0.35rem; }
 .map-note { margin: 0; color: var(--muted); font-size: 0.9rem; max-width: 26rem; text-align: right; }
+.legend {
+  display: flex;
+  gap: 0.8rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.swatch {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.3rem;
+  border-radius: 3px;
+  vertical-align: -1px;
+}
+.swatch.pin-in { background: #0e8a45; }
+.swatch.pin-out { background: #7c3aed; }
 .map {
   height: 340px;
   border-radius: 18px;
@@ -622,18 +655,45 @@ html[data-theme="neon"] .field {
 .map.is-neon .leaflet-tile-pane { filter: invert(1) hue-rotate(210deg) saturate(1.7) brightness(0.78) contrast(1.05); }
 .leaflet-container { font-family: var(--sans); background: var(--bg); }
 .tram-pin { background: transparent; border: 0; }
+.pin {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+}
+.pin .hdg {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  margin: -8px 0 0 -6px;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 11px solid #1a1208;
+  filter: drop-shadow(0 0 1px #fff);
+  transform-origin: 6px 8px;
+}
+.pin-in { color: #0e8a45; }
+.pin-out { color: #7c3aed; }
 .tram-pin .mm {
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
+  position: relative;
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   color: #fff;
   font-family: var(--display);
   font-weight: 800;
+  font-size: 0.85rem;
   border: 2px solid #fff;
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
 }
+.pin-in .mm { box-shadow: 0 0 0 2px #0e8a45, 0 4px 10px rgba(0, 0, 0, 0.28); }
+.pin-out .mm { box-shadow: 0 0 0 2px #7c3aed, 0 4px 10px rgba(0, 0, 0, 0.28); }
 .dornach-tip {
   background: #0e8a45;
   color: #fff;
@@ -768,6 +828,21 @@ kbd {
   outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
+:focus:not(:focus-visible) { outline: none; }
+html, body, button, a, summary, .totem, .tram, .g-tram, .leaflet-bar a {
+  -webkit-tap-highlight-color: transparent;
+}
+button, a, summary, .totem, .tram, .g-tram, .leaflet-bar a {
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+}
+.leaflet-bar a,
+.leaflet-bar a:hover,
+.leaflet-bar a:active,
+.leaflet-bar a:focus {
+  background: var(--card);
+  color: var(--ink);
+  border-bottom-color: var(--stroke);
+}
 
 @media (min-width: 900px) {
   html, body { height: auto; overflow-x: hidden; overflow-y: auto; }
@@ -798,8 +873,8 @@ kbd {
   .hero-mins strong { font-size: 3.2rem; }
   .game-head { flex-direction: column; align-items: start; }
   .game-stats { text-align: left; }
-  .map { height: 280px; }
-  .map-head { flex-direction: column; align-items: start; }
+  .map { height: min(52vh, 420px); }
+  .map-head, .map-side { align-items: start; justify-items: start; }
   .map-note { text-align: left; }
 }
 

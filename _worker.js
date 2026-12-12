@@ -10,7 +10,21 @@
 const DM = "https://www.linzag.at/static/XML_DM_REQUEST";
 const DORNACH =
   `${DM}?locationServerActive=1&stateless=1&outputFormat=JSON&type_dm=stopID&name_dm=60500960&itdDateTimeDepArr=dep&limit=40&mode=direct&useRealtime=1`;
-const SAMPLE_STOPS = ["60500920", "60500960", "60501010", "60501810", "60500296"];
+const SAMPLE_STOPS = [
+  "60500920",
+  "60500960",
+  "60501050",
+  "60501010",
+  "60501720",
+  "60501200",
+  "60501110",
+  "60501150",
+  "60501500",
+  "60501810",
+  "60500410",
+  "60500450",
+  "60500296",
+];
 const VEHICLE_TTL_MS = 25000;
 
 const JSON_HEADERS = {
@@ -70,7 +84,7 @@ async function upstream(url) {
 async function vehicles() {
   const monitors = await Promise.all(SAMPLE_STOPS.map(async (stopId) => {
     try {
-      const text = await upstream(monitorUrl(stopId, 8));
+      const text = await upstream(monitorUrl(stopId, 16));
       return { stopId, trips: trimTrips(JSON.parse(text)) };
     } catch {
       return { stopId, trips: [] };

@@ -44,7 +44,7 @@ export function buildStopMonitorUrl(stopId) {
     type_dm: "stopID",
     name_dm: String(stopId),
     itdDateTimeDepArr: "dep",
-    limit: "8",
+    limit: "16",
     mode: "direct",
     useRealtime: "1",
   });

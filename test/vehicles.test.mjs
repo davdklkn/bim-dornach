@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
+  headingOnRoute,
   locateVehicles,
   pointOnRoute,
   prepareRoutes,
+  reconcileVehicles,
   tripsFromDepartureJson,
 } from "../js/vehicles.js";
 
@@ -45,6 +47,27 @@ test("locate uses the soonest sighting of a trip", () => {
   assert.equal(vehicle.destination, "Auwiesen");
   assert.ok(near([vehicle.lon, vehicle.lat], dornach, 180));
   assert.equal(vehicle.delayMin, 1);
+});
+
+test("a failed refresh keeps the trams already on the map", () => {
+  const previous = [{ id: "t1", line: "1", atMin: 4, seenAt: 10, misses: 0 }];
+  assert.deepEqual(reconcileVehicles(previous, [], false), previous);
+  assert.deepEqual(reconcileVehicles(previous, [], true), previous);
+});
+
+test("a tram missing from two good refreshes is dropped, a new one is kept", () => {
+  const previous = [{ id: "old", misses: 1 }];
+  const incoming = [{ id: "new", atMin: 3 }];
+  const next = reconcileVehicles(previous, incoming, true);
+  assert.deepEqual(next.map((item) => item.id), ["new"]);
+  const once = reconcileVehicles([{ id: "old", misses: 0 }], incoming, true);
+  assert.deepEqual(once.map((item) => item.id), ["old", "new"]);
+});
+
+test("heading at Dornach points along the route", () => {
+  const heading = headingOnRoute(citybound, dornach.min);
+  assert.ok(Number.isFinite(heading));
+  assert.ok(heading > -180 && heading <= 180);
 });
 
 test("departure JSON keeps only tram lines 1 and 2", () => {
