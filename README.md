@@ -51,6 +51,8 @@ Reduced motion turns off the decorative tram, snow and sparks. The game still ru
 
 `.github/workflows/pages.yml` deploys on every push to `main` with `actions/configure-pages`, `actions/upload-pages-artifact` and `actions/deploy-pages`.
 
+`scripts/assemble.sh` stamps the version (`v` + workflow run number) into the page, top right, and into every script and style URL, so no browser mixes old and new files. An outdated tab turns the label into a reload button. Locally it reads `dev`.
+
 Pages is set to **GitHub Actions** as the source. A push to `main` publishes https://davdklkn.github.io/bim-dornach/.
 
 Cloudflare Pages (direct upload, no build) uses the same files as `_site` after the workflow’s assemble step. `_worker.js` at that root handles `/api/departures`; on GitHub Pages it is only a static file.

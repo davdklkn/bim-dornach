@@ -28,10 +28,7 @@ jobs:
         run: node --test
 
       - name: Assemble site
-        run: |
-          mkdir -p _site
-          cp index.html favicon.svg .nojekyll README.md _worker.js _site/
-          cp -a css js data _site/
+        run: ./scripts/assemble.sh "v${{ github.run_number }}"
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
