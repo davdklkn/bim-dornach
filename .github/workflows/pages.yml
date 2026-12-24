@@ -24,8 +24,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Test departure parser
-        run: node --test test/efa.test.mjs
+      - name: Test
+        run: node --test
 
       - name: Assemble site
         run: |

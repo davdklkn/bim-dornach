@@ -196,3 +196,9 @@ test("a single departure object is accepted", () => {
 test("rejects a proxy error payload", () => {
   assert.throws(() => parseDepartures({ error: "nope" }), /unbekanntes Format/);
 });
+
+test("cancelled trams are not on the board", () => {
+  const gone = trip({ dest: "Auwiesen", planned: wall(9, 1), real: wall(9, 1) });
+  gone.servingLine.delay = "-9999";
+  assert.equal(parseDepartures({ dm: {}, departureList: [gone] }).length, 0);
+});

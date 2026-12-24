@@ -651,6 +651,19 @@ html[data-theme="neon"] .field {
   background: var(--bg);
   border: 1px solid var(--stroke);
 }
+.map-views { display: flex; gap: 0.5rem; margin-top: 0.6rem; }
+.map-views button {
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+  min-height: 40px;
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid var(--stroke);
+  background: transparent;
+}
+.map-views button:hover { border-color: var(--accent); }
 .map.is-dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.92); }
 .map.is-neon .leaflet-tile-pane { filter: invert(1) hue-rotate(210deg) saturate(1.7) brightness(0.78) contrast(1.05); }
 .leaflet-container { font-family: var(--sans); background: var(--bg); }
@@ -671,10 +684,11 @@ html[data-theme="neon"] .field {
   margin: -8px 0 0 -6px;
   border-left: 6px solid transparent;
   border-right: 6px solid transparent;
-  border-bottom: 11px solid #1a1208;
-  filter: drop-shadow(0 0 1px #fff);
+  border-bottom: 11px solid currentColor;
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff);
   transform-origin: 6px 8px;
 }
+.pin.is-plan .mm { opacity: 0.65; }
 .pin-in { color: #0e8a45; }
 .pin-out { color: #7c3aed; }
 .tram-pin .mm {
@@ -704,6 +718,8 @@ html[data-theme="neon"] .field {
 }
 .dornach-tip::before { border-right-color: #0e8a45; }
 .stop-tip { font-size: 12px; }
+.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--bg); color: var(--ink); }
+.leaflet-container a.leaflet-popup-close-button { color: var(--muted); }
 
 .dock { margin-top: 1rem; }
 .wire {
@@ -874,7 +890,8 @@ button, a, summary, .totem, .tram, .g-tram, .leaflet-bar a {
   .game-head { flex-direction: column; align-items: start; }
   .game-stats { text-align: left; }
   .map { height: min(52vh, 420px); }
-  .map-head, .map-side { align-items: start; justify-items: start; }
+  .map-head { flex-direction: column; align-items: start; gap: 0.4rem; }
+  .map-side { justify-items: start; }
   .map-note { text-align: left; }
 }
 

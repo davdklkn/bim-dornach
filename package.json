@@ -2,5 +2,8 @@
   "name": "bim-dornach",
   "private": true,
   "type": "module",
-  "description": "Playful live tram departure board for Dornach, Linz."
+  "description": "Playful live tram departure board for Dornach, Linz.",
+  "scripts": {
+    "test": "node --test"
+  }
 }
