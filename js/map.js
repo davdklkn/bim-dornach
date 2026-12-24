@@ -17,8 +17,6 @@ const OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 const REFRESH_MS = 30000;
 const RETRY_MS = [8000, 15000, 30000, 60000];
-/** Pins sit this many pixels to the right of travel, so passing trams stay apart. */
-const SIDE_PX = 9;
 
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 const clock = new Intl.DateTimeFormat("de-AT", {
@@ -153,12 +151,8 @@ function draw(pin, now) {
   marker.setLatLng([lat, lon]);
 
   const heading = headingOnRoute(route, pin.minute);
-  const body = marker.getElement()?.querySelector(".pin");
-  if (body) {
-    const side = ((heading + 90) * Math.PI) / 180;
-    body.style.transform = `translate(${(Math.sin(side) * SIDE_PX).toFixed(1)}px, ${(-Math.cos(side) * SIDE_PX).toFixed(1)}px)`;
-    body.firstElementChild.style.transform = `rotate(${heading.toFixed(1)}deg) translateY(-16px)`;
-  }
+  const arrow = marker.getElement()?.querySelector(".hdg");
+  if (arrow) arrow.style.transform = `rotate(${heading.toFixed(1)}deg) translateY(-16px)`;
   if (marker.isPopupOpen()) {
     const html = popupHtml(vehicle, route, now);
     if (html !== pin.popup) {
