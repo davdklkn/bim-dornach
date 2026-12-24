@@ -1,30 +1,49 @@
 /**
  * Estimated tram positions along the committed route file.
- * Linz AG does not publish GPS. A vehicle due at a stop in N minutes is placed
- * N minutes of scheduled running time before that stop. Label it as approximate.
+ * Linz AG does not publish GPS. A tram due at a stop at time T is placed
+ * (T - now) of scheduled running time before that stop. Label it as approximate.
+ *
+ * Positions hang on the absolute departure time, not on EFA's whole-minute
+ * countdown: that one stays the same between two refreshes, so trams used to
+ * jump back by up to a minute every 30 seconds.
  */
-import { buildStopMonitorUrl, proxyUrl } from "./efa.js";
+import {
+  asDepartures,
+  buildStopMonitorUrl,
+  isCancelled,
+  isMonitored,
+  proxyUrl,
+  viennaWallTimeToDate,
+} from "./efa.js";
+import { fetchApi, fetchJson } from "./net.js";
 
 /**
  * Stops are spaced so the longest gap on lines 1 and 2, either direction, stays
- * under about 15 minutes. Five stops left a ~40 minute hole between Hauptplatz
- * and solarCity, so trams in that stretch never appeared on a monitor.
+ * under 15 minutes. The stop just before each terminus is included: a terminus
+ * only lists trams leaving it, so arriving trams would vanish on the last leg.
+ * Keep in step with SAMPLE_STOPS in _worker.js (a test compares them).
  */
 export const SAMPLE_STOPS = [
-  "60500920",
-  "60500960",
-  "60501050",
-  "60501010",
-  "60501720",
-  "60501200",
-  "60501110",
-  "60501150",
-  "60501500",
-  "60501810",
-  "60500410",
-  "60500450",
-  "60500296",
+  "60500920", // JKU I Universität
+  "60501120", // Schumpeterstraße
+  "60500960", // Dornach
+  "60501050", // Linke Brückenstraße
+  "60501010", // Hauptplatz
+  "60501720", // Hauptbahnhof
+  "60501200", // WIFI/LINZ AG
+  "60501110", // Remise Kleinmünchen
+  "60501590", // Rädlerweg
+  "60501810", // Auwiesen
+  "60500410", // Ebelsberg
+  "60500014", // solarCity-Zentrum
+  "60500296", // solarCity
 ];
+
+const MINUTE = 60000;
+/** Show a tram waiting at its first stop this long before it leaves. */
+const WAIT_MIN = 2;
+/** Without fresh data an estimate is worthless after this long. */
+const MAX_AGE_MS = 10 * MINUTE;
 
 function fold(value) {
   return String(value || "")
@@ -39,29 +58,44 @@ function fold(value) {
 
 function asList(value) {
   if (Array.isArray(value)) return value;
-  if (value) return [value];
-  return [];
+  return value ? [value] : [];
 }
 
-export function tripsFromDepartureJson(json) {
+export function tripsFromDepartureJson(json, now = Date.now()) {
   const trips = [];
-  for (const dep of asList(json?.departureList)) {
+  for (const dep of asDepartures(json)) {
     const line = dep.servingLine || {};
     const number = String(line.symbol || line.number || "");
     if (String(line.motType) !== "4" || (number !== "1" && number !== "2")) continue;
-    const countdown = Number(dep.countdown);
-    if (!Number.isFinite(countdown)) continue;
+    if (isCancelled(dep)) continue;
+
+    const plannedMs = viennaWallTimeToDate(dep.dateTime)?.getTime() ?? null;
+    const realMs = isMonitored(dep)
+      ? viennaWallTimeToDate(dep.realDateTime)?.getTime() ?? null
+      : null;
+    let dueMs = realMs ?? plannedMs;
+    if (dueMs == null) {
+      const countdown = Number.parseFloat(dep.countdown);
+      if (!Number.isFinite(countdown)) continue;
+      dueMs = now + countdown * MINUTE;
+    }
+
+    // The trip id must be the same at every stop, so no departure time in it
+    // unless there is nothing better.
     const attr = asList(dep.attrs).find((item) => item.name === "AVMSTripID");
     const planned = dep.dateTime || {};
     const id = attr?.value
-      || `${number}|${line.stateless}|${line.key}|${planned.hour}:${planned.minute}`;
-    const delay = Number(line.delay);
+      || `${number}|${line.stateless}|${line.key || `${planned.hour}:${planned.minute}`}`;
     trips.push({
       id: String(id),
       line: number,
-      destination: String(line.direction || ""),
-      countdown,
-      delayMin: Number.isFinite(delay) ? delay : null,
+      destination: String(line.direction || "").trim(),
+      // "H" (hin) or "R" (retour) in e.g. esg:01001:E:H:f26
+      way: /:([HR]):/.exec(String(line.stateless || ""))?.[1] || null,
+      dueMs,
+      delayMin: realMs != null && plannedMs != null
+        ? Math.round((realMs - plannedMs) / MINUTE)
+        : null,
     });
   }
   return trips;
@@ -74,18 +108,39 @@ function namesMatch(a, b) {
   return left === right || left.includes(right) || right.includes(left);
 }
 
-export function pickRoute(routes, trip, stopId) {
+function stopOn(route, stopId) {
+  return route.stops.find((stop) => stop.id === stopId);
+}
+
+function endStop(route, destination) {
+  return route.stops.find((stop) => namesMatch(stop.name, destination)) || null;
+}
+
+/**
+ * Which direction a trip runs. In order: the terminus name, a destination
+ * further down the line, the order in which several stops see the tram, and
+ * finally the H/R flag as used by trips whose direction is already known.
+ * Null when nothing settles it: no pin is better than one going the wrong way.
+ */
+export function pickRoute(routes, trip, sightings, ways = new Map()) {
   const sameLine = routes.filter((route) => route.line === trip.line);
   const exact = sameLine.find((route) => namesMatch(route.direction, trip.destination));
   if (exact) return exact;
-  let fallback = null;
   for (const route of sameLine) {
-    const here = route.stops.findIndex((stop) => stop.id === stopId);
-    const dest = route.stops.findIndex((stop) => namesMatch(stop.name, trip.destination));
-    if (here >= 0 && dest >= here) return route;
-    if (here >= 0) fallback = route;
+    const here = stopOn(route, sightings[0].stopId);
+    const end = endStop(route, trip.destination);
+    if (here && end && end.min > here.min) return route;
   }
-  return fallback;
+  const first = sightings[0];
+  const last = sightings[sightings.length - 1];
+  if (last.trip.dueMs > first.trip.dueMs) {
+    for (const route of sameLine) {
+      const a = stopOn(route, first.stopId);
+      const b = stopOn(route, last.stopId);
+      if (a && b && b.min > a.min) return route;
+    }
+  }
+  return ways.get(`${trip.line}${trip.way}`) || null;
 }
 
 function hav(a, b) {
@@ -134,8 +189,9 @@ export function headingOnRoute(route, minute) {
   if (!route?.cum?.length) return 0;
   const dist = distanceForMinute(route, minute);
   const last = route.cum[route.cum.length - 1];
-  const here = pointAtDistance(route, dist);
-  const ahead = pointAtDistance(route, Math.min(dist + 35, last));
+  const from = Math.max(0, Math.min(dist, last - 35));
+  const here = pointAtDistance(route, from);
+  const ahead = pointAtDistance(route, from + 35);
   const lat = (here[1] * Math.PI) / 180;
   const dy = ahead[1] - here[1];
   const dx = (ahead[0] - here[0]) * Math.cos(lat);
@@ -143,30 +199,65 @@ export function headingOnRoute(route, minute) {
   return (Math.atan2(dx, dy) * 180) / Math.PI;
 }
 
-export function isCitybound(destination) {
-  return !/universit|jku/i.test(String(destination || ""));
+export function isCitybound(vehicle) {
+  return !/universit/i.test(vehicle.direction);
+}
+
+/** Position in route minutes, before clamping to the ends. */
+export function minuteAt(vehicle, now = Date.now()) {
+  return vehicle.stopMin + (now - vehicle.dueMs) / MINUTE;
+}
+
+/** Position to draw: waits at the first stop, stays at the last one. */
+export function shownMinute(vehicle, now = Date.now()) {
+  return Math.min(Math.max(minuteAt(vehicle, now), 0), vehicle.endMin);
 }
 
 /**
- * Keep the trams already on the map when a refresh fails or comes back empty.
- * A successful non-empty refresh may drop a tram only after it has been missing twice.
+ * Move the drawn position toward a new estimate. Trams do not reverse: when
+ * the estimate falls back a little the pin waits, when it runs ahead the pin
+ * catches up at a few times normal speed. Large corrections jump.
  */
-export function reconcileVehicles(previous, incoming, ok) {
-  if (!ok || !incoming.length) return previous.slice();
-  const fresh = new Map(incoming.map((vehicle) => [vehicle.id, vehicle]));
-  const merged = [];
-  for (const old of previous) {
-    const next = fresh.get(old.id);
-    if (next) {
-      merged.push({ ...next, misses: 0 });
-      fresh.delete(old.id);
-    } else {
-      const misses = (old.misses || 0) + 1;
-      if (misses < 2) merged.push({ ...old, misses });
-    }
+export function advance(shown, target, elapsedMs) {
+  if (shown == null || Math.abs(target - shown) > 2) return target;
+  if (target <= shown) return shown;
+  return Math.min(target, shown + (Math.max(elapsedMs, 0) / MINUTE) * 5);
+}
+
+/** The next stop with its estimated time, or null at the end of the trip. */
+export function nextStop(route, vehicle, now = Date.now()) {
+  const minute = minuteAt(vehicle, now);
+  const stop = route.stops.find((item) => item.min >= minute && item.min <= vehicle.endMin);
+  return stop ? { name: stop.name, inMin: stop.min - minute } : null;
+}
+
+/** Minutes until the tram reaches a stop, null if it has passed or ends before. */
+export function minutesTo(route, vehicle, stopId, now = Date.now()) {
+  const stop = stopOn(route, stopId);
+  if (!stop || stop.min > vehicle.endMin) return null;
+  const left = stop.min - minuteAt(vehicle, now);
+  return left >= 0 ? left : null;
+}
+
+/**
+ * Merge a refresh into the trams already on the map. A failed or empty one
+ * keeps them. A good one drops a tram after it was missing twice, unless it is
+ * on its last leg, which no monitor covers. Arrived trams and estimates that
+ * were not confirmed for too long go in any case.
+ */
+export function reconcileVehicles(previous, incoming, ok, now = Date.now()) {
+  const alive = previous.filter((vehicle) =>
+    minuteAt(vehicle, now) <= vehicle.endMin + 0.5 && now - vehicle.seenAt < MAX_AGE_MS);
+  if (!ok || !incoming.length) return alive;
+  const fresh = new Set(incoming.map((vehicle) => vehicle.id));
+  const kept = [];
+  for (const old of alive) {
+    if (fresh.has(old.id)) continue;
+    const misses = (old.misses || 0) + 1;
+    const lastLeg = old.lastSeenMin != null && minuteAt(old, now) >= old.lastSeenMin;
+    if (misses < 2 || lastLeg) kept.push({ ...old, misses });
   }
-  for (const vehicle of fresh.values()) merged.push({ ...vehicle, misses: 0 });
-  return merged;
+  return [...kept, ...incoming.map((vehicle) => ({ ...vehicle, misses: 0 }))];
 }
 
 function pointAtDistance(route, dist) {
@@ -185,87 +276,105 @@ function pointAtDistance(route, dist) {
   return [a[0] + (b[0] - a[0]) * fraction, a[1] + (b[1] - a[1]) * fraction];
 }
 
+/**
+ * A stop upstream of the estimate should list the tram too. If it answered,
+ * looks far enough ahead and does not, the trip starts further down the line
+ * (e.g. out of the depot) and is not on the road yet.
+ */
+function startsLater(route, monitors, sighting, minute) {
+  const here = stopOn(route, sighting.stopId);
+  return monitors.some((monitor) => {
+    if (monitor.ok === false || !monitor.trips?.length) return false;
+    const stop = stopOn(route, monitor.stopId);
+    if (!stop || stop.min >= here.min || stop.min < minute + 1.5) return false;
+    const expected = sighting.trip.dueMs - (here.min - stop.min) * MINUTE;
+    return Math.max(...monitor.trips.map((trip) => trip.dueMs)) > expected + 2 * MINUTE;
+  });
+}
+
 export function locateVehicles(monitors, routes, now = Date.now()) {
-  const best = new Map();
+  const byTrip = new Map();
   for (const monitor of monitors) {
     for (const trip of monitor.trips || []) {
-      const prev = best.get(trip.id);
-      if (!prev || trip.countdown < prev.trip.countdown) {
-        best.set(trip.id, { trip, stopId: monitor.stopId });
-      }
+      if (!byTrip.has(trip.id)) byTrip.set(trip.id, []);
+      byTrip.get(trip.id).push({ trip, stopId: monitor.stopId });
     }
   }
+
+  const ways = new Map();
+  for (const [{ trip }] of byTrip.values()) {
+    const route = trip.way && routes.find((item) =>
+      item.line === trip.line && namesMatch(item.direction, trip.destination));
+    if (route) ways.set(`${trip.line}${trip.way}`, route);
+  }
+
   const vehicles = [];
-  for (const { trip, stopId } of best.values()) {
-    const route = pickRoute(routes, trip, stopId);
-    const stop = route?.stops.find((item) => item.id === stopId);
-    if (!route || !stop) continue;
-    let atMin = stop.min - trip.countdown;
-    const first = route.stops[0];
-    if (atMin < -0.2) {
-      const waitingAtStart = stop.id === first.id && trip.countdown <= 2;
-      if (!waitingAtStart) continue;
-      atMin = 0;
-    }
-    const pos = pointOnRoute(route, atMin);
-    if (!pos) continue;
-    vehicles.push({
-      id: trip.id,
+  for (const [id, sightings] of byTrip) {
+    sightings.sort((a, b) => a.trip.dueMs - b.trip.dueMs);
+    const route = pickRoute(routes, sightings[0].trip, sightings, ways);
+    if (!route) continue;
+    const onRoute = sightings.filter((item) => stopOn(route, item.stopId));
+    // The next stop ahead knows best. One the tram should have left already is
+    // only used when nothing further down the line sees it.
+    const sighting = onRoute.find((item) => item.trip.dueMs >= now - MINUTE / 2)
+      || onRoute[onRoute.length - 1];
+    if (!sighting) continue;
+
+    const { trip, stopId } = sighting;
+    const stop = stopOn(route, stopId);
+    const end = endStop(route, trip.destination);
+    const vehicle = {
+      id,
       line: trip.line,
       destination: trip.destination,
-      delayMin: trip.delayMin,
-      atMin,
-      seenAt: now,
-      lon: pos[0],
-      lat: pos[1],
       direction: route.direction,
-    });
+      delayMin: trip.delayMin,
+      stopMin: stop.min,
+      dueMs: trip.dueMs,
+      endMin: (end && end.min >= stop.min ? end : route.stops[route.stops.length - 1]).min,
+      seenAt: now,
+    };
+    // Past this minute no monitor can see the tram any more. Unknown for a
+    // short working whose destination is not on the route.
+    const watched = route.stops.filter((item) =>
+      end && item.min < end.min && monitors.some((monitor) => monitor.stopId === item.id));
+    vehicle.lastSeenMin = watched.length ? watched[watched.length - 1].min : null;
+
+    const minute = minuteAt(vehicle, now);
+    if (minute < -WAIT_MIN || minute > vehicle.endMin + 0.5) continue;
+    if (startsLater(route, monitors, sighting, minute)) continue;
+    vehicles.push(vehicle);
   }
   return vehicles;
 }
 
-export function positionNow(route, vehicle, now = Date.now()) {
-  const elapsedMin = (now - vehicle.seenAt) / 60000;
-  return pointOnRoute(route, vehicle.atMin + elapsedMin);
-}
-
-async function fetchJson(url, signal) {
-  const response = await fetch(url, { signal, cache: "no-store" });
-  if (!response.ok) throw new Error(String(response.status));
-  return response.json();
-}
-
-function withTimeout(parent, ms) {
-  if (typeof AbortSignal !== "undefined" && AbortSignal.timeout && AbortSignal.any) {
-    return AbortSignal.any([parent, AbortSignal.timeout(ms)].filter(Boolean));
+function toMonitor(stopId, json) {
+  // An EFA answer always has these keys, a proxy error page does not.
+  if (!json || (json.departureList === undefined && json.dm === undefined)) {
+    throw new Error("Unbekanntes Format");
   }
-  return parent;
+  return { stopId, ok: true, trips: tripsFromDepartureJson(json) };
 }
 
 /** Same-origin bundle, then each stop via the CORS proxy, then Linz AG directly. */
-export async function loadMonitors(parent) {
-  const signal = parent || new AbortController().signal;
+export async function loadMonitors(signal) {
   try {
-    const same = new URL("/api/vehicles", window.location.origin).href;
-    const bundle = await fetchJson(same, withTimeout(signal, 8000));
-    if (bundle?.monitors?.some((monitor) => monitor.trips?.length)) return bundle.monitors;
+    const bundle = await fetchApi("/api/vehicles", { signal, timeout: 8000 });
+    const monitors = bundle.monitors.map((item) =>
+      item.ok ? toMonitor(item.stopId, item) : { stopId: item.stopId, ok: false, trips: [] });
+    if (monitors.some((monitor) => monitor.ok)) return monitors;
   } catch (error) {
-    if (signal.aborted) throw error;
+    if (signal?.aborted) throw error;
   }
-  const monitors = await Promise.all(SAMPLE_STOPS.map(async (stopId) => {
+  return Promise.all(SAMPLE_STOPS.map(async (stopId) => {
     const target = buildStopMonitorUrl(stopId);
-    for (const step of [
-      { url: proxyUrl(target), timeout: 12000 },
-      { url: target, timeout: 8000 },
-    ]) {
+    for (const [url, timeout] of [[proxyUrl(target), 12000], [target, 4000]]) {
       try {
-        const json = await fetchJson(step.url, withTimeout(signal, step.timeout));
-        return { stopId, trips: tripsFromDepartureJson(json) };
+        return toMonitor(stopId, await fetchJson(url, { signal, timeout }));
       } catch (error) {
-        if (signal.aborted) throw error;
+        if (signal?.aborted) throw error;
       }
     }
-    return { stopId, trips: [] };
+    return { stopId, ok: false, trips: [] };
   }));
-  return monitors;
 }

@@ -17,26 +17,16 @@ export const CORS_PROXY_PREFIX = "https://proxy.cors.dev/";
 const UNI_BOUND = /universit|jku|schumpeter/i;
 
 export function buildEfaUrl() {
-  const params = new URLSearchParams({
-    locationServerActive: "1",
-    stateless: "1",
-    outputFormat: "JSON",
-    type_dm: "stopID",
-    name_dm: STOP_ID,
-    itdDateTimeDepArr: "dep",
-    limit: "40",
-    mode: "direct",
-    useRealtime: "1",
-  });
-  return `https://www.linzag.at/static/XML_DM_REQUEST?${params.toString()}`;
+  return buildStopMonitorUrl(STOP_ID, 40);
 }
 
 export function proxyUrl(target) {
-  return `${CORS_PROXY_PREFIX}${target}`;
+  // The path form (prefix + bare URL) is answered with 400 in Chromium.
+  return `${CORS_PROXY_PREFIX}?url=${encodeURIComponent(target)}`;
 }
 
 /** Departure monitor for any stop. Same realtime flags as the Dornach board. */
-export function buildStopMonitorUrl(stopId) {
+export function buildStopMonitorUrl(stopId, limit = 24) {
   const params = new URLSearchParams({
     locationServerActive: "1",
     stateless: "1",
@@ -44,7 +34,7 @@ export function buildStopMonitorUrl(stopId) {
     type_dm: "stopID",
     name_dm: String(stopId),
     itdDateTimeDepArr: "dep",
-    limit: "16",
+    limit: String(limit),
     mode: "direct",
     useRealtime: "1",
   });
@@ -106,6 +96,17 @@ export function clockLabel(dt) {
   return `${hour}:${minute}`;
 }
 
+/** Realtime departure is known, not just the timetable. */
+export function isMonitored(dep) {
+  return String(dep?.servingLine?.realtime) === "1" || dep?.realtimeTripStatus === "MONITORED";
+}
+
+/** EFA marks a cancelled trip with a delay of -9999 or a CANCELLED trip status. */
+export function isCancelled(dep) {
+  return Number(dep?.servingLine?.delay) === -9999
+    || /cancel/i.test(String(dep?.realtimeTripStatus || ""));
+}
+
 export function isCityboundTram(dep) {
   const line = dep?.servingLine || {};
   const mot = String(line.motType ?? "");
@@ -117,7 +118,7 @@ export function isCityboundTram(dep) {
   return true;
 }
 
-function asDepartures(json) {
+export function asDepartures(json) {
   const raw = json?.departureList;
   if (raw == null) return [];
   if (Array.isArray(raw)) return raw;
@@ -145,12 +146,11 @@ export function parseDepartures(json) {
 
   const trips = [];
   for (const dep of asDepartures(json)) {
-    if (!isCityboundTram(dep)) continue;
+    if (!isCityboundTram(dep) || isCancelled(dep)) continue;
     const line = dep.servingLine || {};
     const planned = dep.dateTime || null;
     const real = dep.realDateTime || null;
-    const monitored =
-      String(line.realtime) === "1" || dep.realtimeTripStatus === "MONITORED";
+    const monitored = isMonitored(dep);
     const plannedMs = viennaWallTimeToDate(planned)?.getTime() ?? null;
     const realtimeMs =
       monitored && real ? viennaWallTimeToDate(real)?.getTime() ?? null : null;

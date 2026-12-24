@@ -10,20 +10,21 @@
 const DM = "https://www.linzag.at/static/XML_DM_REQUEST";
 const DORNACH =
   `${DM}?locationServerActive=1&stateless=1&outputFormat=JSON&type_dm=stopID&name_dm=60500960&itdDateTimeDepArr=dep&limit=40&mode=direct&useRealtime=1`;
+// Keep in step with SAMPLE_STOPS in js/vehicles.js (a test compares them).
 const SAMPLE_STOPS = [
-  "60500920",
-  "60500960",
-  "60501050",
-  "60501010",
-  "60501720",
-  "60501200",
-  "60501110",
-  "60501150",
-  "60501500",
-  "60501810",
-  "60500410",
-  "60500450",
-  "60500296",
+  "60500920", // JKU I Universität
+  "60501120", // Schumpeterstraße
+  "60500960", // Dornach
+  "60501050", // Linke Brückenstraße
+  "60501010", // Hauptplatz
+  "60501720", // Hauptbahnhof
+  "60501200", // WIFI/LINZ AG
+  "60501110", // Remise Kleinmünchen
+  "60501590", // Rädlerweg
+  "60501810", // Auwiesen
+  "60500410", // Ebelsberg
+  "60500014", // solarCity-Zentrum
+  "60500296", // solarCity
 ];
 const VEHICLE_TTL_MS = 25000;
 
@@ -50,26 +51,35 @@ function asList(value) {
   return [];
 }
 
-function trimTrips(payload) {
-  const trips = [];
-  for (const dep of asList(payload?.departureList)) {
+/** EFA's own shape with only the fields js/vehicles.js reads, trams 1 and 2 only. */
+function trimDepartures(payload) {
+  if (!payload || (payload.departureList === undefined && payload.dm === undefined)) {
+    throw new Error("format");
+  }
+  const raw = payload.departureList;
+  const list = [];
+  for (const dep of asList(raw?.departure ?? raw)) {
     const line = dep.servingLine || {};
     const number = String(line.symbol || line.number || "");
     if (String(line.motType) !== "4" || (number !== "1" && number !== "2")) continue;
-    const countdown = Number(dep.countdown);
-    if (!Number.isFinite(countdown)) continue;
-    const attr = asList(dep.attrs).find((item) => item.name === "AVMSTripID");
-    const planned = dep.dateTime || {};
-    const delay = Number(line.delay);
-    trips.push({
-      id: String(attr?.value || `${number}|${line.stateless}|${line.key}|${planned.hour}:${planned.minute}`),
-      line: number,
-      destination: String(line.direction || ""),
-      countdown,
-      delayMin: Number.isFinite(delay) ? delay : null,
+    list.push({
+      countdown: dep.countdown,
+      dateTime: dep.dateTime,
+      realDateTime: dep.realDateTime,
+      realtimeTripStatus: dep.realtimeTripStatus,
+      attrs: asList(dep.attrs).filter((item) => item.name === "AVMSTripID"),
+      servingLine: {
+        symbol: number,
+        motType: line.motType,
+        direction: line.direction,
+        delay: line.delay,
+        realtime: line.realtime,
+        stateless: line.stateless,
+        key: line.key,
+      },
     });
   }
-  return trips;
+  return list;
 }
 
 async function upstream(url) {
@@ -84,14 +94,14 @@ async function upstream(url) {
 async function vehicles() {
   const monitors = await Promise.all(SAMPLE_STOPS.map(async (stopId) => {
     try {
-      const text = await upstream(monitorUrl(stopId, 16));
-      return { stopId, trips: trimTrips(JSON.parse(text)) };
+      const text = await upstream(monitorUrl(stopId, 24));
+      return { stopId, ok: true, departureList: trimDepartures(JSON.parse(text)) };
     } catch {
-      return { stopId, trips: [] };
+      return { stopId, ok: false, departureList: [] };
     }
   }));
-  if (!monitors.some((monitor) => monitor.trips.length)) {
-    return json({ error: "empty", monitors }, 502, { "cache-control": "no-store" });
+  if (!monitors.some((monitor) => monitor.ok)) {
+    return json({ error: "fetch" }, 502, { "cache-control": "no-store" });
   }
   return json({ estimated: true, monitors }, 200, { "x-fetched-at": String(Date.now()) });
 }

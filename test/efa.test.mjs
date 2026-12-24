@@ -7,6 +7,7 @@ import {
   delayInfo,
   isCityboundTram,
   parseDepartures,
+  proxyUrl,
   viennaWallTimeToDate,
 } from "../js/efa.js";
 
@@ -195,4 +196,16 @@ test("a single departure object is accepted", () => {
 
 test("rejects a proxy error payload", () => {
   assert.throws(() => parseDepartures({ error: "nope" }), /unbekanntes Format/);
+});
+
+test("cancelled trams are not on the board", () => {
+  const gone = trip({ dest: "Auwiesen", planned: wall(9, 1), real: wall(9, 1) });
+  gone.servingLine.delay = "-9999";
+  assert.equal(parseDepartures({ dm: {}, departureList: [gone] }).length, 0);
+});
+
+test("the proxy gets the whole target in its url parameter", () => {
+  const url = new URL(proxyUrl(buildEfaUrl()));
+  assert.equal(url.origin, "https://proxy.cors.dev");
+  assert.deepEqual([...url.searchParams], [["url", buildEfaUrl()]]);
 });

@@ -11,6 +11,7 @@ import {
 import { burst } from "./fx.js";
 import "./game.js";
 import "./map.js";
+import { fetchApi, fetchJson } from "./net.js";
 
 const REFRESH_MS = 30000;
 const CACHE_KEY = "bim-dornach-cache-v1";
@@ -116,39 +117,17 @@ function humanError(error) {
   return "Die Live-Auskunft ist gerade nicht erreichbar.";
 }
 
-async function fetchJson(url, signal) {
-  const response = await fetch(url, { signal, cache: "no-store" });
-  if (!response.ok) throw new Error(`Auskunft antwortet mit ${response.status}`);
-  const text = await response.text();
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error("Die Auskunft hat kein JSON geschickt.");
-  }
-}
-
-function combineSignals(parent, ms) {
-  if (typeof AbortSignal !== "undefined" && AbortSignal.timeout && AbortSignal.any) {
-    return AbortSignal.any([parent, AbortSignal.timeout(ms)]);
-  }
-  return parent;
-}
-
 async function loadLive(parent) {
   const target = buildEfaUrl();
-  const sameOrigin = new URL("/api/departures", window.location.origin).href;
   const order = [
-    { url: sameOrigin, timeout: 8000 },
-    { url: proxyUrl(target), timeout: 12000 },
-    { url: target, timeout: 4000 },
+    () => fetchApi("/api/departures", { signal: parent, timeout: 8000 }),
+    () => fetchJson(proxyUrl(target), { signal: parent, timeout: 12000 }),
+    () => fetchJson(target, { signal: parent, timeout: 4000 }),
   ];
   let lastError = null;
-  for (const step of order) {
-    if (parent.aborted) throw new DOMException("aborted", "AbortError");
-    const signal = combineSignals(parent, step.timeout);
+  for (const load of order) {
     try {
-      const json = await fetchJson(step.url, signal);
-      return parseDepartures(json);
+      return parseDepartures(await load());
     } catch (error) {
       if (parent.aborted) throw error;
       lastError = error;
@@ -332,7 +311,7 @@ async function refresh() {
     paint(true);
     setStatus(`${countLabel(visibleTrips().length)} · live, Stand ${shortFmt.format(savedAt)}`, "live");
   } catch (error) {
-    if (my !== seq || error.name === "AbortError") return;
+    if (my !== seq || ctrl.signal.aborted) return;
     handleFailure(error);
   } finally {
     if (my === seq) refreshBtn?.classList.remove("is-busy");

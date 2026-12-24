@@ -13,7 +13,7 @@ python3 -m http.server 4173
 Open `http://127.0.0.1:4173/`. A `file://` page cannot call the departure feed.
 
 ```bash
-node --test test/efa.test.mjs
+npm test
 ```
 
 ## Live data
@@ -30,14 +30,14 @@ Checked on 11 Dec 2026: the EFA server answers JSON and realtime delays, but it 
 The page asks for departures in this order, every 30 seconds:
 
 1. Same-origin `GET /api/departures` (Cloudflare Pages runs `_worker.js`, which fetches EFA server-side and caches for 25 seconds).
-2. [`https://proxy.cors.dev/`](https://proxy.cors.dev/), a keyless GET proxy, which is what GitHub Pages uses.
+2. [`https://proxy.cors.dev/`](https://proxy.cors.dev/), a keyless GET proxy, which is what GitHub Pages uses. The target goes into `?url=`: checked on 24 Dec 2026, the path form (`proxy.cors.dev/https://…`) answers 400 in Chromium.
 3. The Linz AG URL directly, if they add CORS later.
 
 If all three fail, the last successful board stays in `localStorage` for up to 2 hours, with a clear “not live” line, or a retry error when there is nothing cached.
 
 A GitHub Actions cron was not used. Actions can run at most every 5 minutes, and the proxy keeps the board truly live.
 
-The map draws lines 1 and 2 from OpenStreetMap route relations (committed in `data/routes.json`, so Overpass is not called at runtime). Linz AG does not publish vehicle GPS. Marker positions are estimated from realtime departure countdowns at 13 stops spaced along both lines (so a tram between Hauptplatz and solarCity is still seen), labelled ungefährer Standort, with an arrow for the direction of travel. A failed or empty refresh keeps the last markers. `GET /api/vehicles` bundles those monitors on Cloudflare; otherwise the page loads the same monitors via the proxy, then directly.
+The map draws lines 1 and 2 from OpenStreetMap route relations (committed in `data/routes.json`, so Overpass is not called at runtime). Linz AG does not publish vehicle GPS. Marker positions are estimated from the realtime departure times at 13 stops spaced along both lines, labelled as estimated, with an arrow for the direction of travel. The next stop ahead of a tram decides where it is; between stops it runs at timetable speed. When a new estimate is slightly behind, the pin waits instead of reversing. Trips whose direction cannot be determined, cancelled trips and trips that have not left yet are not shown (a tram waiting at its first stop appears 2 minutes before departure). Pale pins have no realtime data. A failed or empty refresh keeps extrapolating the last known trams for up to 10 minutes. `GET /api/vehicles` bundles those monitors on Cloudflare; otherwise the page loads the same monitors via the proxy, then directly.
 
 Times are Europe/Vienna wall-clock values from EFA. The countdown is computed in the browser from the realtime departure when the trip is monitored, otherwise from the planned time. Planned time, realtime (when it differs) and delay (`pünktlich`, `+N Min`, `N Min früher`, `ohne Echtzeit`) are all on the card.
 
