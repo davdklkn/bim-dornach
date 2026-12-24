@@ -12,6 +12,7 @@ import { burst } from "./fx.js";
 import "./game.js";
 import "./map.js";
 import { fetchApi, fetchJson } from "./net.js";
+import "./version.js";
 
 const REFRESH_MS = 30000;
 const CACHE_KEY = "bim-dornach-cache-v1";
