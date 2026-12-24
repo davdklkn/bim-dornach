@@ -30,7 +30,7 @@ Checked on 11 Dec 2026: the EFA server answers JSON and realtime delays, but it 
 The page asks for departures in this order, every 30 seconds:
 
 1. Same-origin `GET /api/departures` (Cloudflare Pages runs `_worker.js`, which fetches EFA server-side and caches for 25 seconds).
-2. [`https://proxy.cors.dev/`](https://proxy.cors.dev/), a keyless GET proxy, which is what GitHub Pages uses.
+2. [`https://proxy.cors.dev/`](https://proxy.cors.dev/), a keyless GET proxy, which is what GitHub Pages uses. The target goes into `?url=`: checked on 24 Dec 2026, the path form (`proxy.cors.dev/https://…`) answers 400 in Chromium.
 3. The Linz AG URL directly, if they add CORS later.
 
 If all three fail, the last successful board stays in `localStorage` for up to 2 hours, with a clear “not live” line, or a retry error when there is nothing cached.

@@ -21,7 +21,8 @@ export function buildEfaUrl() {
 }
 
 export function proxyUrl(target) {
-  return `${CORS_PROXY_PREFIX}${target}`;
+  // The path form (prefix + bare URL) is answered with 400 in Chromium.
+  return `${CORS_PROXY_PREFIX}?url=${encodeURIComponent(target)}`;
 }
 
 /** Departure monitor for any stop. Same realtime flags as the Dornach board. */
